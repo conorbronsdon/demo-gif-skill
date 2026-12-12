@@ -63,6 +63,25 @@ You need at least one of these installed, depending on what you're demoing:
 
 None of these are bundled. The skill tells you what's missing and how to install it if a command fails.
 
+## Verify an existing demo
+
+Run this from the repository root. Pass the actual GIF and README paths.
+
+```sh
+python3 scripts/check_demo.py docs/demo.gif --readme README.md --decode
+```
+
+The Python 3 checker reports dimensions, bytes, frame count, encoded duration
+and the loop extension (zero requests infinite looping). Use `--decode` for a
+full FFmpeg decode. Without it, the script checks container structure only.
+The optional README check recognizes inline Markdown and HTML images with
+relative paths and nonempty alt text. Review reference-style images manually.
+
+Exit 0 means the requested checks passed. Exit 1 flags a failed check, including
+a single frame or a file of 8,000,000 bytes or more. Exit 2 means invalid input
+or an unavailable check. Duration and loop suggestions are advisory. Always
+review playback at display width and check the description against the demo.
+
 ## What's in here
 
 ```
@@ -72,6 +91,7 @@ demo-gif-skill/
 │   └── plugin.json             # Codex plugin manifest (see "Codex plugin packaging")
 ├── skills/
 │   └── demo-gif/SKILL.md       # plugin discovery adapter; defers to the root SKILL.md
+├── scripts/check_demo.py       # container, README and optional decode checks
 ├── references/
 │   ├── tape-cookbook.md        # full vhs .tape command reference + patterns
 │   └── web-capture.md          # Playwright recording + ffmpeg GIF conversion recipes

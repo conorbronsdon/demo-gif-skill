@@ -1,10 +1,10 @@
 ---
 name: demo-gif
 description: Record, render, optimize, and embed a demo GIF in a repo's README. Use when asked to add a demo gif, record a demo, show the tool in action, or make a README more visual.
-version: 1.0.0
 license: MIT
 compatibility: Any AI coding assistant that supports agentskills.io SKILL.md format (Claude Code, Cursor, OpenClaw, Hermes Agent, etc.). Requires vhs or Playwright plus ffmpeg on the host for rendering.
 metadata:
+  version: "1.0.0"
   author: Conor Bronsdon
   tags: demo gif readme recording vhs playwright documentation
   agentskills_spec: "1.0"
@@ -158,6 +158,17 @@ Before embedding, decode the final animation with `ffmpeg -v error -xerror -i ou
 - Prefer a single recording that remains readable on light and dark backgrounds. If separate variants are necessary, check both actual assets and the rendered README in each theme.
 - Placement: near the top of the README, right after the title/one-line description and before installation instructions. That's the point where a reader decides whether to keep reading.
 - **Size sanity check before committing:** re-run `ls -la` on the final file and confirm it's under the 8 MB target from Step 4. Also check it renders — GitHub's README preview (or a local markdown preview) — before committing, since a corrupt or truncated GIF is a common two-pass-ffmpeg failure mode.
+
+If Python 3 is available, run the bundled [GIF checker](scripts/check_demo.py)
+from the target repository. Set `skill_root` to the canonical skill directory.
+
+```sh
+python3 "$skill_root/scripts/check_demo.py" docs/demo.gif --readme README.md --decode
+```
+
+Use the actual paths. Review any issue or warning. This checks the container,
+the local embed and full FFmpeg decode. Still inspect readability and confirm
+that the alt text accurately describes the action.
 
 ## Common failure modes
 

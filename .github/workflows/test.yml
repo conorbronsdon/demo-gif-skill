@@ -1,0 +1,22 @@
+name: Demo checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test GIF structure and README checks
+        run: python3 -m unittest discover -s tests -v
+      - name: Check both committed demonstrations
+        run: |
+          python3 scripts/check_demo.py docs/demo.gif --readme README.md
+          python3 scripts/check_demo.py docs/sample.gif
