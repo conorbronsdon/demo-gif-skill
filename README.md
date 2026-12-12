@@ -73,9 +73,13 @@ python3 scripts/check_demo.py docs/demo.gif --readme README.md --decode
 
 The Python 3 checker reports dimensions, bytes, frame count, encoded duration
 and the loop extension (zero requests infinite looping). Use `--decode` for a
-full FFmpeg decode. Without it, the script checks container structure only.
-The optional README check recognizes inline Markdown and HTML images with
-relative paths and nonempty alt text. Review reference-style images manually.
+full FFmpeg decode and a comparison between decoded and declared frame counts.
+Without it, the script checks container structure only.
+The optional README check recognizes relative HTML images and Markdown
+images with inline paths or single-line reference definitions. For example,
+`![Run the CLI][demo]` can point to `[demo]: <docs/demo file.gif>`. Every
+matching image needs nonempty alt text. Review multiline Markdown, nested
+image descriptions and generated markup manually.
 
 Exit 0 means the requested checks passed. Exit 1 flags a failed check, including
 a single frame or a file of 8,000,000 bytes or more. Exit 2 means invalid input
