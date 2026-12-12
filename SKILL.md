@@ -94,6 +94,8 @@ See `references/web-capture.md` for the full setup (including `page.video().save
 
 ## Step 3 — Render
 
+Before rendering check the selected route's executables with `command -v`, including ttyd for VHS and any binaries named in Require. Confirm each showcased command still exists in current help. Record the source revision and expected visible outcome. If a prerequisite is missing, identify it before attempting a render.
+
 - Terminal: `vhs demo.tape` produces the GIF (or MP4/WebM — set the extension in the `Output` line) directly.
 - Web: run the Playwright script, then convert video to GIF (Step 4 covers the conversion, which doubles as the optimization pass).
 
@@ -139,6 +141,8 @@ ls -la output-optimized.gif   # confirm it's under 8 MB
 ```
 If it's still too big: drop fps first, then width, then push `--lossy` higher, then cut duration. In that order — cutting duration first loses the most information for the least size gain.
 
+Before embedding, decode the final animation with `ffmpeg -v error -xerror -i output-optimized.gif -f null -` using the actual chosen filename. Inspect the opening, key action and final result at README display width. Check clipping, unreadable text, blank frames, unintended private details and enough time to read the result. Compare the final visible output to the current command. Record any checks unavailable. Reject a smaller file that loses the demonstrated result.
+
 ## Step 5 — Embed in the README
 
 - Put the file at `docs/demo.gif` or `.github/demo.gif` — commit it to the repo, don't point at an external host (imgur, a CDN, a gist). External hosts rot: links break, hotlinking gets blocked, and there's no guarantee the asset still matches the code it's demonstrating.
@@ -151,7 +155,7 @@ If it's still too big: drop fps first, then width, then push `--lossy` higher, t
   ```html
   <img src="docs/demo.gif" width="800" alt="Demo of tool-name showing X" />
   ```
-- Dark/light: GIFs don't adapt to a viewer's color scheme, and GitHub's markdown renderer doesn't honor `<picture>` + `prefers-color-scheme` for this — the mechanism GitHub actually documents is a URL fragment on each image: `#gh-dark-mode-only` / `#gh-light-mode-only`, e.g. `![Demo](docs/demo-dark.gif#gh-dark-mode-only)` next to `![Demo](docs/demo-light.gif#gh-light-mode-only)`. If the tool has both a dark and light terminal/UI theme and it matters, either pick the theme that reads better on a white README background (most repos are read on GitHub's light-mode-by-default web view) or commit two GIFs with the fragment suffixes above. Don't over-engineer this for a first pass — one well-chosen theme is usually enough.
+- Prefer a single recording that remains readable on light and dark backgrounds. If separate variants are necessary, check both actual assets and the rendered README in each theme.
 - Placement: near the top of the README, right after the title/one-line description and before installation instructions. That's the point where a reader decides whether to keep reading.
 - **Size sanity check before committing:** re-run `ls -la` on the final file and confirm it's under the 8 MB target from Step 4. Also check it renders — GitHub's README preview (or a local markdown preview) — before committing, since a corrupt or truncated GIF is a common two-pass-ffmpeg failure mode.
 
