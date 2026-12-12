@@ -88,6 +88,30 @@ class DemoTest(unittest.TestCase):
         self.readme.write_text('<img src="docs/demo file.gif">\n![ok](<docs/demo file.gif>)')
         self.assertIn('alt text', check_demo.check(self.gif, self.readme)['issues'][0])
 
+    def test_markdown_reference_forms(self):
+        for image in ("![Run the CLI][My demo]", "![my demo][]", "![My Demo]"):
+            self.readme.write_text(image + '\n\n[MY   DEMO]: <docs/demo file.gif> "A title"\n')
+            self.assertEqual(check_demo.embeds(self.readme, self.gif), [True])
+        self.readme.write_text("![][demo]\n[demo]: docs/demo%20file.gif")
+        self.assertEqual(check_demo.embeds(self.readme, self.gif), [False])
+
+    def test_reference_first_definition_wins_and_escaped_examples_are_ignored(self):
+        self.readme.write_text(
+            "![Demo][x]\n[x]: https://example.org/other.gif\n[x]: docs/demo%20file.gif\n"
+            "\\![Example](<docs/demo file.gif>)\n"
+            "\\![Example][local]\n[local]: docs/demo%20file.gif\n"
+            "![Example][absent]\n```md\n[absent]: docs/demo%20file.gif\n```\n")
+        self.assertEqual(check_demo.embeds(self.readme, self.gif), [])
+
+    def test_balanced_and_escaped_path_parentheses(self):
+        gif = self.gif.with_name("demo(2).gif")
+        self.readme.write_text(
+            '[![Run](docs/demo(2).gif "play")](https://example.org)\n'
+            r'![Run](docs/demo\(2\).gif)' + '\n'
+            '![Run][v2]\n[v2]: docs/demo(2).gif\n'
+            '![Unclosed](docs/demo(2).gif\n')
+        self.assertEqual(check_demo.embeds(self.readme, gif), [True, True, True])
+
     def test_cli_status(self):
         self.readme.write_text('missing')
         for gif, status in [(self.gif, 1), (self.root / 'missing', 2)]:
@@ -95,6 +119,14 @@ class DemoTest(unittest.TestCase):
                                      '--readme', self.readme], capture_output=True, text=True)
             self.assertEqual(result.returncode, status)
             self.assertTrue(json.loads(result.stdout))
+
+    def test_incomplete_decode_even_on_successful_exit(self):
+        for progress in ("frame=1\nprogress=end\n", "frame=1\nprogress=continue\n", ""):
+            with patch.object(check_demo.subprocess, "run") as run:
+                run.return_value = subprocess.CompletedProcess([], 0, stdout=progress)
+                result = check_demo.check(DEMO, decode=True)
+                self.assertEqual(result["decode"], "failed")
+                self.assertTrue(result["issues"])
 
     @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg unavailable')
     def test_decode(self):

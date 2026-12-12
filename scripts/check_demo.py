@@ -97,6 +97,72 @@ class Images(HTMLParser):
             self.entries.append((attr.get("src"), attr.get("alt")))
 
 
+def label(text):
+    return " ".join(text.split()).casefold()
+
+
+def destination(text, inline):
+    """Read a single-line destination, optional title and closing delimiter."""
+    text = text.lstrip()
+    if text.startswith("<"):
+        end = text.find(">")
+        if end < 0:
+            return None
+        path, rest = text[1:end], text[end + 1:]
+    else:
+        depth = end = 0
+        while end < len(text) and not text[end].isspace():
+            if text[end] == "\\" and end + 1 < len(text):
+                end += 2
+                continue
+            if text[end] == "(":
+                depth += 1
+            if text[end] == ")":
+                if depth == 0:
+                    break
+                depth -= 1
+            end += 1
+        if depth:
+            return None
+        path, rest = text[:end], text[end:]
+    rest = rest.lstrip()
+    if rest.startswith(('"', "'", '(')):
+        closing = ')' if rest[0] == '(' else rest[0]
+        end = rest.find(closing, 1)
+        if end < 0:
+            return None
+        rest = rest[end + 1:].lstrip()
+    if (inline and not rest.startswith(")")) or (not inline and rest):
+        return None
+    return re.sub(r"\\([()\\])", r"\1", path)
+
+
+def markdown_images(text):
+    """Match inline, full, collapsed and shortcut images outside code examples."""
+    references = {}
+    lines = text.splitlines()
+    for line in lines:
+        definition = re.match(r" {0,3}\[([^\[\]]+)\]:[ \t]*(.*)", line)
+        if definition:
+            target = destination(definition[2], inline=False)
+            if target:
+                references.setdefault(label(definition[1]), target)
+    for line in lines:
+        for image in re.finditer(r"!\[((?:\\.|[^\\\]])*)\]", line):
+            prefix = line[:image.start()]
+            if (len(prefix) - len(prefix.rstrip("\\"))) % 2:
+                continue
+            alt = image[1]
+            rest = line[image.end():]
+            if rest.startswith("("):
+                target = destination(rest[1:], inline=True)
+            else:
+                ref = re.match(r"\[([^\[\]]*)\]", rest)
+                target = references.get(label((ref and ref[1]) or alt))
+            if target:
+                yield target, alt
+
+
 def embeds(readme, gif):
     parser = Images()
     fence = None
@@ -114,9 +180,7 @@ def embeds(readme, gif):
     text = re.sub(r"<!--.*?-->", "", "\n".join(lines), flags=re.S)
     parser.feed(text)
     parser.close()
-    for alt, angled, dest in re.findall(
-            r'''!\[([^\]]*)\]\(\s*(?:<([^>]+)>|([^\s)]+))(?:\s+["'][^"']*["'])?\s*\)''', text):
-        parser.entries.append((angled or dest, alt))
+    parser.entries.extend(markdown_images(text))
     matches = []
     for src, alt in parser.entries:
         if not src or src.startswith("/"):
@@ -151,12 +215,21 @@ def check(gif, readme=None, decode=False):
             issues.append("a matching image lacks alt text")
     report["decode"] = "unchecked"
     if decode:
+        # GIF delays are centiseconds. The null muxer's default time base
+        # can collapse distinct timestamps in a variable-rate recording.
         proc = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-xerror",
                                "-f", "gif", "-ignore_loop", "1", "-i", str(gif),
-                               "-f", "null", "-"], timeout=120)
-        report["decode"] = "failed" if proc.returncode else "passed"
-        if proc.returncode:
+                               "-enc_time_base", "1:100", "-nostats", "-progress", "pipe:1",
+                               "-f", "null", "-"], timeout=120, stdout=subprocess.PIPE, text=True)
+        counts = re.findall(r"^frame= *(\d+)$", proc.stdout, flags=re.M)
+        report["decoded_frames"] = int(counts[-1]) if counts else None
+        report["decode"] = "failed"
+        if proc.returncode or "progress=end" not in proc.stdout.splitlines():
             issues.append("ffmpeg decode failed")
+        elif report["decoded_frames"] != report["frames"]:
+            issues.append("decoded frame count differs from the GIF container")
+        else:
+            report["decode"] = "passed"
     return dict(report, issues=issues, warnings=warnings)
 
 
