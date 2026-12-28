@@ -107,6 +107,8 @@ demo-gif-skill/
 │   ├── demo.gif                 # embedded above — the skill dogfooding itself
 │   ├── sample.tape              # tiny sample tape — demo.tape cats it and checks its size
 │   ├── sample.gif               # pre-rendered output of sample.tape
+│   ├── social-preview-assets/   # image used by the card source
+│   ├── social-preview.html      # source of the GitHub social preview image
 │   └── social-preview.png       # GitHub social preview image
 ├── LICENSE
 ├── README.md

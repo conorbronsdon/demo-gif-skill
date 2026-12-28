@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Social preview</title>
+<!-- Tape lines from docs/demo.tape; frame.png is a crop of the last frame of docs/demo.gif. -->
+<!-- Render with card.py from https://github.com/conorbronsdon/agent-skills/tree/main/social-preview -->
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1280px;height:640px;overflow:hidden}
+:root{--sans:Inter,"Segoe UI","Helvetica Neue",Arial,sans-serif;--mono:"JetBrains Mono",Consolas,Menlo,"DejaVu Sans Mono",monospace}
+.copy{display:flex;flex-direction:column}
+h1{font:700 60px/1.05 var(--mono);letter-spacing:-2px}
+.headline{font-size:39px;line-height:1.22;font-weight:600;margin-top:30px}
+.support{font-size:25px;line-height:1.4;color:var(--muted);margin-top:22px}
+.foot{margin-top:auto;font-size:21px;color:var(--muted)}
+body{--bg:#101216;--ink:#f5f4ef;--muted:#a9adb8;--panel:#1a1d24;background:var(--bg);color:var(--ink);font-family:var(--sans);display:grid;grid-template-columns:420px 1fr;gap:44px;padding:64px}
+.right{align-self:center}
+.cap{font-size:22px;color:var(--muted);margin-bottom:12px}.cap b{color:#a78bfa;font-family:var(--mono)}
+.tape{background:var(--panel);border-top:6px solid #a78bfa;border-radius:4px;padding:24px 26px;font:25px/1.6 var(--mono);white-space:pre}
+.tape i{color:#a78bfa;font-style:normal}
+.gif{margin-top:34px}.gif img{display:block;width:100%;border-radius:4px;border:2px solid #3a3f4c}
+</style></head><body>
+<div class="copy"><h1>demo-gif</h1><p class="headline">Demo GIFs you can regenerate when the tool changes</p><p class="support">A skill for Claude Code and any agentskills.io-compatible agent</p><p class="foot">Conor Bronsdon &middot; Chain of Thought</p></div><div class="right"><p class="cap">The script: <b>docs/demo.tape</b></p>
+<div class="tape"><i>Type</i> "ls -la docs/sample.gif"
+<i>Sleep</i> 500ms
+<i>Enter</i></div>
+<div class="gif"><p class="cap">The recording: <b>docs/demo.gif</b></p><img src="social-preview-assets/frame.png" alt=""></div></div>
+</body></html>
