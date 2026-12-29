@@ -2,8 +2,6 @@
 
 # demo-gif
 
-> **Maintenance mode.** This project is stable and receives security fixes. New features aren't planned, but issues and pull requests are still welcome.
-
 Add a demo GIF to any repo's README in one prompt. Scripted, reproducible recordings — vhs for terminals, Playwright for web apps — rendered, optimized, and embedded.
 
 [![GitHub stars](https://img.shields.io/github/stars/conorbronsdon/demo-gif-skill?style=social)](https://github.com/conorbronsdon/demo-gif-skill/stargazers)
@@ -134,6 +132,10 @@ resources. Existing standalone skill installations still work.
 Run the skill against your target repository, not the plugin installation
 directory. Plugin installation does not install external tools or authorize
 changes to your files.
+
+## Contributing
+
+Issues and pull requests are welcome, including ideas for new features.
 
 ## More from me
 
