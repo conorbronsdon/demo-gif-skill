@@ -4,65 +4,76 @@ Recipes for recording a browser demo and turning it into a README-ready GIF. Two
 
 ## 1. Record with Playwright
 
-Playwright records video at the **browser context** level via the `recordVideo` option. The video file is only finalized when the context closes, so the script must explicitly close it — don't just let the process exit.
+Use `page.screencast` (Playwright 1.59+; the options below need 1.64+). You choose when recording starts and where the file goes. Checked by running `examples/web-demo.ts` with Playwright 1.66.1.
 
 ### Setup
 
 ```bash
-npm install -D @playwright/test
+npm install -D playwright tsx
 npx playwright install chromium
 ```
 
-### Minimal recording script
+`playwright install` also fetches the small ffmpeg build Playwright records with. The ffmpeg on your PATH is separate and is used for the GIF conversion in section 2.
+
+### Recording script
+
+Start from [`examples/web-demo.ts`](../examples/web-demo.ts). The core of it:
 
 ```ts
-import { chromium } from '@playwright/test';
+const size = { width: 960, height: 600 };
+const page = await browser.newPage({ viewport: size });
 
-async function main() {
-  const browser = await chromium.launch();
-  const context = await browser.newContext({
-    recordVideo: {
-      dir: 'recordings',
-      size: { width: 1280, height: 720 }, // match your target embed proportions
-    },
-    viewport: { width: 1280, height: 720 },
-  });
+await page.goto('http://localhost:3000');
+await page.getByRole('button', { name: 'Get Started' }).waitFor(); // app is ready
 
-  const page = await context.newPage();
-  await page.goto('http://localhost:3000');
+await page.screencast.start({ path: 'recordings/demo.webm', size });
+await page.screencast.showActions({ cursor: 'pointer', style: { title: 'display: none' } });
+await page.waitForTimeout(800); // time to take in the first screen
 
-  // --- drive the demo interaction ---
-  await page.getByRole('button', { name: 'Get Started' }).click();
-  await page.waitForTimeout(800); // let animations/transitions settle before the next action
-  await page.getByLabel('Project name').fill('demo-project');
-  await page.getByRole('button', { name: 'Create' }).click();
-  await page.waitForSelector('text=Project created');
-  await page.waitForTimeout(1500); // hold the final state so the GIF doesn't cut off
+await page.getByRole('button', { name: 'Get Started' }).click();
+await page.getByLabel('Project name').pressSequentially('demo-project', { delay: 60 });
+await page.getByRole('button', { name: 'Create' }).click();
+await page.getByText('Project created').waitFor(); // throws if the flow broke
 
-  // --- finalize ---
-  const video = page.video();
-  await context.close(); // REQUIRED: video is written to disk on close, not before
-
-  if (video) {
-    await video.saveAs('recordings/demo.webm');
-  }
-
-  await browser.close();
-}
-
-main();
+await page.waitForTimeout(2500); // time to read the result
+await page.screencast.stop();
 ```
 
-Run it with `npx tsx record-demo.ts` (or compile/run however the project already runs TypeScript one-off scripts — `ts-node`, `tsx`, or plain `node` after a build step).
+Run it with `npx tsx web-demo.ts` while the app is serving.
 
 ### Notes
 
-- `recordVideo.size` sets the *video frame* size. If it doesn't match the `viewport`, Playwright letterboxes/scales — set both to the same size to avoid unexpected borders in the output.
-- Videos come out as `.webm`. That's fine — ffmpeg reads webm directly in the conversion step below, no separate transcode needed.
-- `page.video()` returns a handle immediately (even before recording finishes); the actual bytes aren't guaranteed on disk until after `context.close()`. Always close the context before touching the file.
-- `video.saveAs(path)` copies/renames the recorded video to a predictable path — without it, Playwright names the file with an internal random ID inside the `dir` you gave `recordVideo`.
-- If the demo needs a signed-in state, a seeded database, or specific fixture data, set that up before `page.goto` (or via a `beforeEach`-style setup step) — same principle as `Hide`/`Show` in vhs tapes: don't record the setup, record the demo.
-- For multi-step flows worth showing as a single GIF, keep total interaction time under ~20 seconds of real actions; the optimization step will already need to cut a longer capture down.
+- **Get the app ready first.** Log in, seed data, dismiss cookie banners and wait for content before `screencast.start`. It's the same idea as `Hide`/`Show` in a vhs tape.
+- **Keep `showActions` on, with the title hidden.** It draws the mouse pointer that recordings otherwise lack. By default it also captions each action with the raw selector and the typed text, including passwords.
+- **Keep the page small.** A 1280px page shrunk to an 800px GIF makes 14px text look like 9px. 960px wide or less stays readable; go narrower if the app's layout allows it.
+- **Wait for results, pause for readers.** Use `waitFor()` on something the app shows when a step succeeds, and `waitForTimeout` only for viewing time.
+- **Don't name the script `*.spec.ts` or `*.test.ts`.** `playwright test` would pick it up as a test file.
+- Keep the whole flow under about 20 seconds.
+
+### Older Playwright: `recordVideo`
+
+Before 1.59, record through the browser context. The video starts when the page opens, so a slow first load is recorded as a blank white page. Measure that and cut it off during conversion:
+
+```ts
+const size = { width: 960, height: 600 };
+const context = await browser.newContext({
+  viewport: size,
+  recordVideo: { dir: 'recordings', size }, // same size as the viewport, or it gets scaled
+});
+const page = await context.newPage();
+const opened = Date.now();
+await page.goto('http://localhost:3000');
+await page.getByRole('button', { name: 'Get Started' }).waitFor();
+console.log(`trim: ${((Date.now() - opened) / 1000).toFixed(1)}s`);
+
+// ...drive the demo...
+
+const video = page.video();
+await context.close(); // required: the video is only written on close
+await video?.saveAs('recordings/demo.webm');
+```
+
+Then cut the opening before converting, using the printed number: `ffmpeg -ss 1.6 -i recordings/demo.webm recordings/trimmed.webm`. Check the first frame, since the timing is approximate. There's no pointer this way, so prefer upgrading.
 
 ## 2. Convert to GIF: ffmpeg two-pass palette
 

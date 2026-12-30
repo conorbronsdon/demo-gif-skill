@@ -1,6 +1,6 @@
 # VHS Tape Cookbook
 
-A fuller reference for writing `.tape` files for [vhs](https://github.com/charmbracelet/vhs). Commands below were checked against a locally installed `vhs 0.11.0` (`vhs new` prints the same reference as its built-in documentation) — if a newer vhs adds commands this doesn't cover, `vhs new some-file.tape` always regenerates the current in-tool reference.
+A fuller reference for writing `.tape` files for [vhs](https://github.com/charmbracelet/vhs). Commands below were checked against vhs 0.11.0 and 0.12.2. For anything newer, use the [vhs README](https://github.com/charmbracelet/vhs#vhs-command-reference). `vhs new some-file.tape` also prints a reference, but it leaves out several commands, including `Wait`, `Env`, `Source`, `Screenshot` and `Copy`/`Paste`.
 
 ## File shape
 
@@ -28,19 +28,20 @@ Sleep 2s
 Output demo.gif      # animated GIF
 Output demo.mp4       # MP4 video
 Output demo.webm      # WebM video
+Output demo.txt       # terminal text, for checking what was recorded
 ```
 
-You can list more than one `Output` line to render multiple formats from a single recording in one run.
+Put quotes around absolute paths (`Output "/tmp/demo.txt"`); without them the tape fails to parse. You can list more than one `Output` line to render multiple formats from a single recording in one run.
 
 ## Settings (`Set ...`)
 
-Put these before any `Type`/`Enter`/etc. commands — they configure the terminal vhs launches.
+Put these straight after `Output` and `Require`, before every other command. They configure the terminal vhs launches. A `Set` that comes later, even after an `Env` line, is skipped with a `WARN: ... has been ignored` message and the render still exits 0. Only `Set TypingSpeed` works mid-tape.
 
 | Command | Purpose |
 |---|---|
 | `Set Shell "bash"` | Shell to run inside the recorded terminal |
 | `Set FontSize <number>` | Terminal font size in px |
-| `Set FontFamily "<name>"` | Terminal font family |
+| `Set FontFamily "<name>"` | Terminal font family. Usually best left out: if the font is missing, vhs falls back to widely spaced serif text without an error. Accepts a list, so end it with a fallback: `"Fira Code, monospace"` |
 | `Set Width <number>` / `Set Height <number>` | Terminal window size in px |
 | `Set LetterSpacing <float>` | Font tracking |
 | `Set LineHeight <float>` | Font line height |
@@ -51,7 +52,10 @@ Put these before any `Type`/`Enter`/etc. commands — they configure the termina
 | `Set BorderRadius <number>` | Rounds the terminal window corners |
 | `Set WindowBar <type>` | Adds a fake window title bar: `Rings`, `RingsRight`, `Colorful`, `ColorfulRight` |
 | `Set WindowBarSize <number>` | Height of the window bar in px (default 40) |
-| `Set Framerate <number>` | Capture framerate |
+| `Set Framerate <number>` | Capture framerate. With vhs 0.12.2 and ffmpeg 6.1, output was 25 fps at both 10 and 50; lower it afterwards with ffmpeg (main `SKILL.md`, Step 4) |
+| `Set CursorBlink false` | Stops the cursor blinking, so a still screen adds fewer changed frames |
+| `Set WaitTimeout <time>` | Default timeout for `Wait` (15s if unset) |
+| `Set WaitPattern /<regex>/` | Default pattern for a bare `Wait` (`/>$/` if unset) |
 | `Set PlaybackSpeed <float>` | Speed multiplier applied to the final render (e.g. `2` renders at 2x speed) |
 | `Set LoopOffset <float>%` | Shifts which frame the GIF loop starts on — useful so the loop point doesn't visibly jump |
 | `Set TypingSpeed <time>` | Per-keystroke delay for `Type` commands, default `50ms` |
@@ -79,25 +83,34 @@ Every key command accepts an optional `@<time>` and an optional trailing repeat 
 ## Timing and waiting
 
 ```tape
-Sleep 2s              # pause capture for a fixed duration (accepts ms or s)
-Sleep 500ms
+Wait                                  # until the last line matches the prompt (/>$/)
+Wait@60s                              # same, with a longer timeout than the default 15s
+Wait+Screen@30s /(?m)^Build complete/ # until a line of output starts with this text
+Sleep 2s                              # keep recording for a fixed time (ms or s)
 ```
 
-`Sleep` is the workhorse for pacing a demo — put one after any command whose output needs a moment to be readable before the next action starts.
+Use `Wait` for how long a command takes and `Sleep` for how long people need to read. If a `Wait` times out, vhs prints the screen contents, exits 1 and writes no GIF. That's what you want: the demo broke, and you found out before publishing it.
+
+Things that catch people out with `Wait` patterns:
+
+- **The command you typed is on the screen too.** After `Type "make && echo Done"`, `Wait+Screen /Done/` matches the typed command at once and the recording stops early, with exit 0. Anchor the pattern to the start of an output line: `/(?m)^Done/`.
+- **`^` and `$` need `(?m)` with `+Screen`.** Without it they match only the start and end of the whole screen, so `/^Done/` times out.
+- **Bare `Wait` expects vhs's own `> ` prompt.** If your tape shows a different prompt, or runs a TUI or a server, set `WaitPattern` or pass a pattern.
 
 ## Hiding setup
 
-Use `Hide` / `Show` to run commands that shouldn't appear in the final recording — clearing the terminal, `cd`-ing into a demo directory, seeding fixture data, sourcing a `.env`:
+Use `Hide` / `Show` to run commands that shouldn't appear in the final recording — clearing the terminal, `cd`-ing into a demo directory, seeding fixture data, sourcing a `.env`. If `Hide` is the first command after the settings, vhs starts recording only at `Show`:
 
 ```tape
 Hide
 Type "cd demo-project && clear"
 Enter
-Sleep 500ms
+Wait
 Show
 
 Type "your-cli run"
 Enter
+Wait
 Sleep 3s
 ```
 
@@ -119,6 +132,15 @@ Screenshot step-1.png
 ```
 
 Grabs a still PNG at that point in the tape — handy for pulling a poster frame for the README's `<img>` fallback, or for docs screenshots reusing the same script as the GIF.
+
+## Environment variables
+
+```tape
+Env NO_COLOR "1"
+Env API_URL "http://localhost:4000"
+```
+
+Put `Env` lines after all `Set` lines. `Env` changes vhs's own environment too, so don't set `PATH` with it unless the new value still includes `ttyd` and `ffmpeg`. Never put a real key in one: the tape gets committed. Give the demo a fake key or a local mock instead.
 
 ## Requiring dependencies
 
@@ -149,22 +171,25 @@ Require your-cli
 Hide
 Type "cd /tmp/demo && clear"
 Enter
-Sleep 500ms
+Wait
 Show
 
 Type "your-cli init my-project"
 Sleep 500ms
 Enter
-Sleep 2s
+Wait
+Sleep 1500ms
 
 Type "cd my-project && your-cli build"
 Sleep 500ms
 Enter
-Sleep 3s
+Wait@60s
+Sleep 2s
 
 Type "your-cli run"
 Sleep 500ms
 Enter
+Wait
 Sleep 4s
 ```
 

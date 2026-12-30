@@ -1,10 +1,10 @@
 ---
 name: demo-gif
-description: Record, render, optimize, and embed a demo GIF in a repo's README. Use when asked to add a demo gif, record a demo, show the tool in action, or make a README more visual.
+description: Record, render, optimize, and embed a demo GIF in a repo's README. Use when asked to add a demo gif, record a demo, refresh or re-record an outdated demo, show the tool in action, or make a README more visual.
 license: MIT
 compatibility: Any AI coding assistant that supports agentskills.io SKILL.md format (Claude Code, Cursor, OpenClaw, Hermes Agent, etc.). Requires vhs or Playwright plus ffmpeg on the host for rendering.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: Conor Bronsdon
   tags: demo gif readme recording vhs playwright documentation
   agentskills_spec: "1.0"
@@ -18,7 +18,9 @@ Don't screen-record by hand and drop a 40 MB file in the repo. Every step here i
 
 ## Step 1 — Detect what kind of demo fits
 
-Look at the repo before picking a method.
+First check whether the repo already has a demo: a GIF in the README, a `.tape` file, or a recording script. If a script exists, update and re-render it instead of writing a new one, and keep the GIF's path so existing embeds still work.
+
+Otherwise, look at the repo before picking a method.
 
 | Signal | Demo type | Method |
 |---|---|---|
@@ -33,7 +35,7 @@ If it's ambiguous, ask which surface the demo should show (the CLI, a specific s
 
 **Terminal (CLI, TUI, library REPL) — preferred path: vhs**
 
-[VHS](https://github.com/charmbracelet/vhs) by Charm renders a `.tape` file (a plain-text script of terminal actions) into a GIF/MP4/WebM deterministically — same input, same output, every time. That reproducibility is why it's the default here over screen-recording software.
+[VHS](https://github.com/charmbracelet/vhs) by Charm renders a `.tape` file (a plain-text script of terminal actions) into a GIF/MP4/WebM. Anyone can re-run the script, which is why it's the default here over screen-recording software. The same tape can still look different on another machine if its font is missing there, so check every render.
 
 Install:
 - macOS: `brew install vhs`
@@ -55,10 +57,17 @@ Set Theme "Dracula"
 
 Type "your-cli --help"
 Enter
+Wait
 Sleep 2s
 ```
 
-See `references/tape-cookbook.md` for the full command reference, typing-cadence guidance, and patterns for hiding setup steps. `examples/cli-demo.tape` is a complete runnable example.
+Three rules prevent most bad renders:
+
+- **`Wait` for output, then `Sleep` to let people read it.** Bare `Wait` pauses until the prompt returns. A `Sleep` guessed from how long a command took once will cut off a slower run. `Wait` also fails the render when it times out, which `Sleep` never does.
+- **Put every `Set` line first**, straight after `Output` and `Require`. A `Set` after any other command, including `Env`, is ignored with only a warning.
+- **Leave `FontFamily` unset** unless you need a specific font. A missing font falls back to badly spaced serif text without an error. If you do set it, end the list with `monospace`: `Set FontFamily "Fira Code, monospace"`.
+
+See `references/tape-cookbook.md` for the full command reference, `Wait` patterns, typing-cadence guidance, and patterns for hiding setup steps. `examples/cli-demo.tape` is a complete runnable example.
 
 Render with:
 ```
@@ -78,19 +87,26 @@ agg demo.cast demo.gif --theme monokai --speed 1.5 --idle-time-limit 2
 
 **Web app — Playwright + ffmpeg**
 
-Playwright can record a real browser session to video via the `recordVideo` context option. Write a short script that opens the app, drives the interaction you want to show, and closes cleanly (the video only finalizes on context close).
+Playwright can record a real browser session. Write a short script that opens the app, waits until it's ready, and only then starts recording:
 
 ```ts
-const context = await browser.newContext({
-  recordVideo: { dir: 'recordings', size: { width: 1280, height: 720 } },
-});
-const page = await context.newPage();
+const size = { width: 960, height: 600 };
+const page = await browser.newPage({ viewport: size });
 await page.goto('http://localhost:3000');
+await page.getByRole('button', { name: 'Get Started' }).waitFor();
+
+await page.screencast.start({ path: 'recordings/demo.webm', size });
+await page.screencast.showActions({ cursor: 'pointer', style: { title: 'display: none' } });
 // ...drive the demo interaction...
-await context.close(); // required — video is written on close
+await page.screencast.stop();
 ```
 
-See `references/web-capture.md` for the full setup (including `page.video().saveAs()` to get a predictable filename) and `examples/web-demo.spec.ts` for a complete script. Convert the resulting `.webm`/`.mp4` to GIF with the ffmpeg two-pass palette flow in Step 4 — don't skip straight to a naive single-pass GIF encode, it produces banding on anything but flat-color UI.
+- **Start recording after the page is ready.** Otherwise the GIF opens on a blank white page, which is also the first thing a README visitor sees.
+- **Show the pointer.** Playwright recordings have no mouse cursor by default, so clicks look like the page changing by itself. `showActions` draws one.
+- **Hide the action captions** with `title: 'display: none'`. They print raw selectors and any text you type, passwords included.
+- **Type with `pressSequentially`**, not `fill`, which makes the text appear all at once.
+
+This needs Playwright 1.64 or newer. See `references/web-capture.md` for the details and the `recordVideo` fallback for older versions, and `examples/web-demo.ts` for a complete script. Convert the resulting `.webm`/`.mp4` to GIF with the ffmpeg two-pass palette flow in Step 4 — don't skip straight to a naive single-pass GIF encode, it produces banding on anything but flat-color UI.
 
 ## Step 3 — Render
 
@@ -99,14 +115,23 @@ Before rendering check the selected route's executables with `command -v`, inclu
 - Terminal: `vhs demo.tape` produces the GIF (or MP4/WebM — set the extension in the `Output` line) directly.
 - Web: run the Playwright script, then convert video to GIF (Step 4 covers the conversion, which doubles as the optimization pass).
 
-Watch the raw output before optimizing. Re-record if:
+A clean exit doesn't mean a good recording. vhs exits 0 even when a recorded command prints `command not found`. You can't watch a GIF play, so turn it into a contact sheet, one frame per second, and open the image:
+
+```bash
+ffmpeg -v error -y -i demo.gif -vf "fps=1,scale=640:-1,tile=4x7" -frames:v 1 /tmp/demo-sheet.png
+```
+
+Use a higher `fps` or a bigger `tile` for fast or long recordings; 4x7 holds 28 frames, and extra frames are dropped. For a terminal demo, also add `Output "/tmp/demo.txt"` to the tape (absolute paths need the quotes). vhs writes the terminal text there, so you can search it for errors, private paths, usernames and tokens.
+
+Re-record if:
 - text is too small to read at the target embed width (see Step 5)
 - the recording runs long — trim the script, don't just cut the GIF after the fact
 - there's a visible mistake, a stray error, or dead time at the start/end
+- it shows a home directory, username, token, or private hostname
 
 ## Step 4 — Optimize
 
-Target: **under 8 MB** so it loads fast in a rendered README (GitHub hard-caps file display around 10 MB and truncates the render above that; 25 MB is the raw upload limit). Smaller is better for anyone on a slow connection.
+Target: **under 8 MB** so it loads fast in a rendered README. GitHub also limits images and GIFs attached through its web editor to 10 MB. Most terminal demos should land well under 1 MB.
 
 **From a video source (Playwright output) — ffmpeg two-pass palette:**
 
@@ -130,7 +155,7 @@ gifsicle -O3 --lossy=30 --colors 128 output.gif -o output-optimized.gif
 - `--lossy=N` trades fidelity for size; default lossiness is 20, `30`-`50` is usually still clean for terminal/UI captures. Push higher only if size is still over budget.
 - `--colors 128` caps the palette; drop to `64` for terminal recordings (few colors anyway) if still over budget.
 
-**Frame rate and dimensions** (apply at the `fps=`/`scale=` step above, or via `Set Framerate`/`Set Width` in vhs):
+**Frame rate and dimensions** (apply at the `fps=`/`scale=` step above, or `Set Width` in vhs). `Set Framerate` changed nothing in vhs 0.12.2 with ffmpeg 6.1: GIFs came out at 25 fps whether it was 10 or 50. To lower a vhs GIF's frame rate, use the ffmpeg pass above with the GIF as input.
 - 10-15 fps is enough for a UI/terminal demo and cuts file size hard vs. 30 fps — motion isn't the point, showing the flow is.
 - ~800px wide reads fine at README scale; render wider only if code/text needs to stay legible.
 - 10-25 seconds total. Longer demos should be several short GIFs (one per feature) rather than one long one. Loop-friendly: end on a state that flows back into the start, so the loop doesn't jump.
@@ -141,7 +166,7 @@ ls -la output-optimized.gif   # confirm it's under 8 MB
 ```
 If it's still too big: drop fps first, then width, then push `--lossy` higher, then cut duration. In that order — cutting duration first loses the most information for the least size gain.
 
-Before embedding, decode the final animation with `ffmpeg -v error -xerror -i output-optimized.gif -f null -` using the actual chosen filename. Inspect the opening, key action and final result at README display width. Check clipping, unreadable text, blank frames, unintended private details and enough time to read the result. Compare the final visible output to the current command. Record any checks unavailable. Reject a smaller file that loses the demonstrated result.
+Before embedding, decode the final animation with `ffmpeg -v error -xerror -i output-optimized.gif -f null -` using the actual chosen filename. Make a new contact sheet from the final file, since lossy compression can blur text. Look at the last frame at README display width too (`ffmpeg -v error -y -i output-optimized.gif -vf scale=800:-1 -update 1 /tmp/last.png`). Check clipping, unreadable text, blank frames, unintended private details and enough time to read the result. Compare the final visible output to the current command. Record any checks unavailable. Reject a smaller file that loses the demonstrated result.
 
 ## Step 5 — Embed in the README
 
@@ -155,7 +180,15 @@ Before embedding, decode the final animation with `ffmpeg -v error -xerror -i ou
   ```html
   <img src="docs/demo.gif" width="800" alt="Demo of tool-name showing X" />
   ```
-- Prefer a single recording that remains readable on light and dark backgrounds. If separate variants are necessary, check both actual assets and the rendered README in each theme.
+- Prefer a single recording that remains readable on light and dark backgrounds. If you need separate variants, use the `<picture>` element, which GitHub documents for this, and check both files and the rendered README in each theme:
+  ```html
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/demo-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="docs/demo-light.gif">
+    <img src="docs/demo-light.gif" width="800" alt="Demo of tool-name showing X">
+  </picture>
+  ```
+- Commit the `.tape` file or recording script next to the GIF, with the render command in a comment at the top. Without it, nobody can regenerate the demo.
 - Placement: near the top of the README, right after the title/one-line description and before installation instructions. That's the point where a reader decides whether to keep reading.
 - **Size sanity check before committing:** re-run `ls -la` on the final file and confirm it's under the 8 MB target from Step 4. Also check it renders — GitHub's README preview (or a local markdown preview) — before committing, since a corrupt or truncated GIF is a common two-pass-ffmpeg failure mode.
 
@@ -173,10 +206,14 @@ that the alt text accurately describes the action.
 ## Common failure modes
 
 - **vhs renders a blank/black GIF**: usually `ttyd` isn't installed or isn't on PATH — vhs shells out to it to actually run the terminal. `vhs validate demo.tape` only parses tape syntax — it does not check `ttyd`/`ffmpeg` on PATH or verify `Require`d binaries (confirmed against vhs 0.11.0: a `Require`d binary missing from PATH passes `validate` and only fails at render time). Check directly with `ttyd --version` and `ffmpeg -version` before rendering.
-- **Playwright video is 0 bytes or missing**: the context wasn't closed. Video only finalizes `await context.close()`.
+- **Playwright video is 0 bytes or missing**: the recording wasn't finished. Call `await page.screencast.stop()`, or `await context.close()` when using `recordVideo`.
+- **Playwright says `Video rendering requires ffmpeg binary`**: it uses its own ffmpeg, not the one on PATH. Run `npx playwright install ffmpeg`.
+- **Text is widely spaced and in a serif font**: the tape's `FontFamily` isn't installed on this machine. Remove the line or add a `monospace` fallback.
+- **`Wait` ends too early**: the pattern matched the command you typed instead of its output. See the `Wait` section in `references/tape-cookbook.md`.
+- **vhs can't start its browser in a container or as root**: Chromium's sandbox may be blocked there. Only in a container you trust, set `VHS_NO_SANDBOX=1`.
 - **GIF looks banded/posterized**: single-pass encode instead of the palettegen/paletteuse two-pass, or `--colors` set too low for a photo-real web capture (fine for terminal captures, bad for anything with gradients/photos).
 - **File still too big after gifsicle**: check duration and fps before pushing `--lossy` past 60-80 — at that point you're better off cutting the recording shorter.
 - **`invalid Set Theme "X": did you mean "Y"`**: vhs theme names are case-sensitive and don't always match the common name (confirmed on vhs 0.11.0: `Set Theme "Nord"` fails, the real entry is lowercase `nord`; `Set Theme "Monokai"` fails too, since only variants like `Monokai Pro` exist). `vhs validate` doesn't catch this — it only fails at render. Run `vhs themes | grep -i <name>` to get the exact string before setting it.
 - **`gifsicle`/`agg` not installed**: this skill was hardened on a machine with `vhs`, `ffmpeg`, and Playwright but no `gifsicle` or `agg`. When gifsicle is missing, the fallback isn't a free win: adding an `Output demo.mp4` line alongside `Output demo.gif` and running the ffmpeg two-pass palette flow (Step 4) on the `.mp4` is worth trying, but verify it's actually smaller before using it — on the short, mostly-static terminal recording used for this repo's own `docs/demo.gif`, the mp4-round-trip result came out *larger* than vhs's direct GIF output (175KB vs. 126KB), because re-encoding through lossy video and rebuilding a palette from a video codec's compression artifacts loses more than it recovers for simple terminal captures. Compare both file sizes and keep the smaller one; don't assume the fallback helps.
-- **A tape that runs `vhs` (or any other tool not on the ambient shell's minimal PATH) inside the recorded terminal fails with `command not found`**: vhs launches the shell it records with a minimal environment, not the caller's full PATH — confirmed on Windows/vhs 0.11.0, where `vhs` itself (installed via winget, on PATH in the invoking terminal) is not reachable from inside a tape's own `Type "vhs ..."` command. If a demo needs to show a tool running, confirm it's reachable inside the recorded shell first (e.g. `Type "which <tool>"` as a throwaway check) rather than assuming the outer environment carries in.
-- **Nesting a live `vhs <file>.tape` render inside another vhs recording crashes with `panic: write tcp ...: use of closed network connection`**: this is a go-rod/chromedp browser-automation collision between the inner and outer vhs processes, confirmed reproducible on vhs 0.11.0. Don't record a tape whose captured commands include a real `vhs` render — pre-render the inner GIF as a separate, non-nested step (before the outer recording starts) and reference its real output (e.g. via `cat`/`ls`) in the tape that's actually being recorded.
+- **`command not found` inside the recording for a tool you have installed**: on Windows with vhs 0.11.0, the recorded shell didn't get the caller's full PATH. On Linux with vhs 0.12.2 it did. If it happens, run `which <tool>` in a throwaway tape to confirm, then run `export PATH=...` in a hidden setup step. Don't use `Env PATH`: it also changes the PATH vhs uses to find `ttyd`.
+- **Rendering a tape inside another vhs recording fails**: it crashed with `panic: write tcp ...: use of closed network connection` on vhs 0.11.0 (Windows) and hung until the `Wait` timed out on 0.12.2 (Linux). Render the inner GIF first as a separate step, then show the finished file with `cat` or `ls` in the tape you're recording.
